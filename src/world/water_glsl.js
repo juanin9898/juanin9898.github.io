@@ -62,9 +62,14 @@ float rippleField(vec2 p, float t, float rain, float cs, float maxR, float seed)
       vec2 center = (cid + 0.2 + 0.6 * hash22(cid + cyc * 1.37)) * cs;
       float d = length(p - center);
       float R = maxR * ph;
-      float w = max(0.015, fwidth(d) * 1.35);
+      // Ring half-width from the smooth screen-space footprint of p. Never use
+      // fwidth(d = length(p - center)): the derivative cusp at each ring centre
+      // spills wide squares into neighbouring pixels and reads as a faint grid.
+      float px = 0.5 * (fwidth(p.x) + fwidth(p.y));
+      float w = max(0.022, px * 0.8 + 0.014 * ph);
+      float w2 = max(0.016, px * 0.55 + 0.008 * ph);
       float ring1 = 1.0 - smoothstep(0.0, w, abs(d - R));
-      float ring2 = (1.0 - smoothstep(0.0, w, abs(d - R * 0.56))) * 0.5 * smoothstep(0.15, 0.30, ph);
+      float ring2 = (1.0 - smoothstep(0.0, w2, abs(d - R * 0.56))) * 0.5 * smoothstep(0.15, 0.30, ph);
       float splash = (1.0 - smoothstep(0.0, 0.05, d)) * (1.0 - smoothstep(0.0, 0.14, ph));
       float fade = (1.0 - ph) * (1.0 - ph) * smoothstep(0.0, 0.07, ph);
       acc += ((ring1 + ring2) * fade + splash * 0.9) * on;
@@ -314,12 +319,19 @@ export const HARBOR_SHADER = {
       float drift = 0.050 * sin(p.x * 1.05 + p.y * 0.62 - t * 0.33 + 1.4 * sin(p.y * 0.5 + t * 0.21))
                   + 0.038 * sin(p.y * 1.45 - p.x * 0.82 + t * 0.27 + 0.7 * sin(p.x * 0.7 - t * 0.18));
 
-      // rotated diamond facets that re-form slowly
-      vec2 fq = vec2(p.x + p.y, p.x - p.y) * 0.82;
-      vec2 fid = floor(fq);
-      float ft = t * 0.11 + hash21(fid + 3.3) * 6.0;
-      float fh = hash21(fid + floor(ft) * 1.73 + 5.1);
-      float facet = (fh - 0.5) * 0.085;
+      // Slow, continuous facet field that breaks the posterized reflection into
+      // organic shards. Three warped value-noise octaves drift at different
+      // speeds, so color blocks split, glide and re-form without the hard
+      // square grid seams a floor()-cell facet field would leave behind.
+      vec2 fq = vec2(p.x + p.y, p.x - p.y) * 0.86;
+      vec2 fwarp = 0.45 * vec2(
+        sin(p.y * 0.55 + p.x * 0.21 + t * 0.17),
+        cos(p.x * 0.48 - p.y * 0.19 - t * 0.14)
+      );
+      float fa = vnoise(fq * 0.85 + fwarp + vec2(t * 0.045, -t * 0.038));
+      float fb = vnoise(fq * 1.90 - fwarp * 0.70 + vec2(13.7 - t * 0.032, 5.1 + t * 0.027));
+      float fc = vnoise(fq * 3.40 + fwarp * 0.40 + vec2(3.3, 9.2 + t * 0.020));
+      float facet = ((fa - 0.5) * 0.62 + (fb - 0.5) * 0.28 + (fc - 0.5) * 0.10) * 0.12;
 
       float rlv = clamp(rl * 0.76 + drift * 0.9 + facet * 1.1, 0.0, 1.0);
       float e = 0.011;
@@ -402,9 +414,12 @@ export const HARBOR_SHADER = {
       col = mix(col, uColGold, g3);
       col += uColGlint * (g2 * 0.40) + uColGold * (g3 * 0.55);
 
-      float sm = sin(p.x * 3.1 + p.y * 2.7 + t * 1.3) * sin(p.x * 2.3 - p.y * 3.9 - t * 1.1);
-      float shimmer = pow(max(0.0, sm), 14.0);
-      col += uColGold * shimmer * 0.16 * goldZone * uSunGain;
+      // Aperiodic soft gold flecks (warped value noise). The previous version
+      // multiplied two plane waves and raised the product to a high power,
+      // which left a regular dotted lattice across the whole harbour.
+      float shN = vnoise(p * 1.55 + vec2(t * 0.09, -t * 0.06) + 0.6 * vec2(sin(p.y * 0.71 + t * 0.21), cos(p.x * 0.63 - t * 0.17)));
+      float shimmer = smoothstep(0.72, 0.88, shN);
+      col += uColGold * shimmer * 0.07 * goldZone * uSunGain;
 
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>

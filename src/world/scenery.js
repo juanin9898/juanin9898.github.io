@@ -2078,12 +2078,9 @@ function buildDistant(parent) {
 
   // hazy unlit materials (no ink edges, no shadows)
   const hz = (hex, op) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, depthWrite: false, fog: true });
-  const mBody = hz(0xa6c6cb, 0.82);
-  const mDark = hz(0x8db2b9, 0.72);
-  const mTop = hz(0xd2e6e4, 0.86);
-  const mCream = hz(0xfff7e6, 0.92);
-  const mRed = hz(0xee8d82, 0.9);
-  const mWarm = hz(0xffe0a0, 0.95);
+  const mBody = hz(0xa6c6cb, 0.7);
+  const mDark = hz(0x8db2b9, 0.56);
+  const mTop = hz(0xd2e6e4, 0.78);
   const dm = (geo, mat, x, y, z, ro) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
@@ -2094,47 +2091,26 @@ function buildDistant(parent) {
     return m;
   };
 
-  // --- long faint breakwater silhouette (z ~ -17.6, x 2.05 .. 11.5) ---
+  // --- long, faint breakwater silhouette in the haze (z ~ -17.6, x 0.28 .. 12.1) ---
+  // Deliberately tower-free: the only lighthouse in the composition is the
+  // detailed red-and-white one on the main breakwater, so the far mole reads
+  // as pure distance rather than a second miniature model.
   const z0 = -17.6, ro = 4;
-  dm(boxG(9.5, 0.82, 0.62), mBody, 6.78, -0.83, z0, ro);
-  dm(boxG(9.6, 0.1, 0.7), mDark, 6.78, -1.04, z0, ro);
-  dm(boxG(9.62, 0.075, 0.5), mTop, 6.78, -0.39, z0, ro + 1);
+  dm(boxG(11.2, 0.78, 0.6), mBody, 6.2, -0.86, z0, ro);
+  dm(boxG(11.3, 0.1, 0.68), mDark, 6.2, -1.04, z0, ro);
+  dm(boxG(11.32, 0.07, 0.5), mTop, 6.2, -0.44, z0, ro + 1);
+  // soft rounded ends
+  for (const ex of [0.62, 11.78]) {
+    dm(cylG(0.34, 0.34, 0.76, 16), mBody, ex, -0.86, z0, ro);
+    dm(cylG(0.37, 0.37, 0.07, 16), mTop, ex, -0.44, z0, ro + 1);
+  }
   // faint expansion joints / sluice marks on the face toward the viewer
-  for (const jx of [3.2, 5.0, 6.8, 8.6, 10.2]) {
-    dm(boxG(0.16, 0.3, 0.02), mDark, jx, -0.78, z0 + 0.325, ro + 1);
+  for (const jx of [1.7, 3.1, 4.5, 5.9, 7.3, 8.7, 10.1, 11.1]) {
+    dm(boxG(0.11, 0.24, 0.02), mDark, jx, -0.82, z0 + 0.315, ro + 1);
   }
-  // left head block + tiny beacon
-  dm(boxG(0.56, 0.98, 0.98), mBody, 2.05, -0.76, z0, ro);
-  dm(boxG(0.6, 0.07, 1.0), mTop, 2.05, -0.26, z0, ro + 1);
-  dm(cylG(0.055, 0.075, 0.42, 8), mCream, 2.05, -0.02, z0, ro + 2);
-  dm(new THREE.SphereGeometry(0.07, 10, 8), mRed, 2.05, 0.23, z0, ro + 2);
-  // pale tetrapod mounds at the waterline
-  for (const [tx, tz, ts] of [[2.7, z0 + 0.5, 0.34], [3.25, z0 + 0.62, 0.27], [10.9, z0 + 0.55, 0.3], [10.35, z0 + 0.64, 0.25]]) {
-    const t = dm(ICO1, mDark, tx, yW + ts * 0.35, tz, ro + 2);
-    t.scale.set(ts * 1.2, ts * 0.85, ts);
-    t.rotation.set(0.4, tx, 0.2);
-  }
-
-  // --- tiny white lighthouse / tofu tower at the right end ---
-  const tx = 11.78, tr = ro + 3;
-  dm(boxG(0.68, 0.32, 0.68), mTop, tx, -1.07, z0, tr);
-  dm(cylG(0.2, 0.228, 0.42, 16), mCream, tx, -0.72, z0, tr + 1);
-  dm(cylG(0.178, 0.2, 0.24, 16), mRed, tx, -0.39, z0, tr + 1);
-  dm(cylG(0.152, 0.178, 0.3, 16), mCream, tx, -0.12, z0, tr + 1);
-  dm(cylG(0.235, 0.235, 0.045, 18), mTop, tx, 0.05, z0, tr + 2);
-  dm(cylG(0.125, 0.125, 0.15, 14), mWarm, tx, 0.1475, z0, tr + 2);
-  dm(cylG(0.2, 0.205, 0.035, 14), mRed, tx, 0.24, z0, tr + 2);
-  dm(new THREE.ConeGeometry(0.2, 0.18, 16, 1), mRed, tx, 0.3475, z0, tr + 2);
-  dm(cylG(0.012, 0.018, 0.1, 6), mCream, tx, 0.47, z0, tr + 2);
-  dm(new THREE.SphereGeometry(0.034, 8, 6), mRed, tx, 0.535, z0, tr + 2);
-
-  // --- very faint low islets far right for depth (kept inside the ribbon's lateral span) ---
-  const isle1 = dm(ICO1, hz(0xc0dcdd, 0.46), 13.6, yW + 0.3, -22.3, 2);
-  isle1.scale.set(3.6, 0.66, 1.15);
-  isle1.rotation.y = 0.3;
-  const isle2 = dm(ICO1, hz(0xcbe4e4, 0.36), 16.5, yW + 0.24, -23.05, 2);
-  isle2.scale.set(2.2, 0.5, 0.85);
-  isle2.rotation.y = -0.2;
+  // two low armor blocks half-sunk at the waterline
+  dm(boxG(0.7, 0.28, 0.75), mDark, 2.2, yW - 0.08, z0 + 0.38, ro + 2);
+  dm(boxG(0.55, 0.24, 0.7), mDark, 9.6, yW - 0.1, z0 + 0.36, ro + 2);
 
   // --- slow low mist wisps drifting around the far breakwater ---
   const wisps = [];
