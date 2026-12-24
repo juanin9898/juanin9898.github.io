@@ -1,5 +1,6 @@
 // 潮見港 · 太阳雨 — scenery module
-// Hillside garden with village houses, breakwater lighthouse, and a pale distant horizon breakwater.
+// Hillside garden with village houses and the breakwater lighthouse. Everything
+// here lives inside the 24 x 24 diorama footprint — nothing is staged outside it.
 // Exports createScenery(): returns a THREE.Group (not auto-added to the scene).
 
 import * as THREE from 'three';
@@ -521,22 +522,6 @@ function glowTexture() {
   }));
 }
 
-function mistTexture() {
-  return texOnce('mist', () => canvasTexture(128, 64, (c, W, H) => {
-    c.clearRect(0, 0, W, H);
-    const rng = mulberry32(909);
-    for (let i = 0; i < 9; i++) {
-      const x = W * (0.18 + rng() * 0.64), y = H * (0.35 + rng() * 0.3), r = H * (0.28 + rng() * 0.24);
-      const g = c.createRadialGradient(x, y, 1, x, y, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.55)');
-      g.addColorStop(0.6, 'rgba(240,252,250,0.22)');
-      g.addColorStop(1, 'rgba(240,252,250,0)');
-      c.fillStyle = g;
-      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
-    }
-  }));
-}
-
 // Additive beam texture for the lighthouse cones (apex = canvas top).
 function beamTexture() {
   return texOnce('beam', () => canvasTexture(16, 256, (c, W, H) => {
@@ -554,56 +539,6 @@ function beamTexture() {
     }
     c.putImageData(img, 0, 0);
   }));
-}
-
-// Translucent pale-aqua sea ribbon behind the diorama (canvas top = far end).
-function seaRibbonTexture() {
-  return texOnce('seaRibbon', () => {
-    const W = 256, H = 512;
-    const tex = canvasTexture(W, H, (c) => {
-      const rng = mulberry32(5150);
-      c.clearRect(0, 0, W, H);
-      // base pale aqua wash
-      const g = c.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0.0, 'rgba(214,242,238,0.0)');
-      g.addColorStop(0.2, 'rgba(190,234,228,0.74)');
-      g.addColorStop(0.55, 'rgba(150,220,214,0.82)');
-      g.addColorStop(0.86, 'rgba(170,226,220,0.70)');
-      g.addColorStop(1.0, 'rgba(200,240,235,0.0)');
-      c.fillStyle = g;
-      c.fillRect(0, 0, W, H);
-      // soft horizontal watercolor streaks
-      for (let i = 0; i < 70; i++) {
-        const y = H * (0.08 + rng() * 0.84);
-        const len = 20 + rng() * 110;
-        const x = rng() * (W - len);
-        const lightStreak = rng() > 0.45;
-        c.fillStyle = lightStreak ? `rgba(255,255,255,${0.08 + rng() * 0.16})` : `rgba(96,186,190,${0.05 + rng() * 0.10})`;
-        c.beginPath();
-        c.ellipse(x + len / 2, y, len / 2, 1.4 + rng() * 2.6, 0, 0, TAU);
-        c.fill();
-      }
-      // fade the lateral edges
-      c.globalCompositeOperation = 'destination-in';
-      const gx = c.createLinearGradient(0, 0, W, 0);
-      gx.addColorStop(0, 'rgba(0,0,0,0)');
-      gx.addColorStop(0.14, 'rgba(0,0,0,1)');
-      gx.addColorStop(0.86, 'rgba(0,0,0,1)');
-      gx.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = gx;
-      c.fillRect(0, 0, W, H);
-      // fade near + far ends softly
-      const gy = c.createLinearGradient(0, 0, 0, H);
-      gy.addColorStop(0, 'rgba(0,0,0,0)');
-      gy.addColorStop(0.14, 'rgba(0,0,0,1)');
-      gy.addColorStop(0.84, 'rgba(0,0,0,1)');
-      gy.addColorStop(0.97, 'rgba(0,0,0,0)');
-      c.fillStyle = gy;
-      c.fillRect(0, 0, W, H);
-      c.globalCompositeOperation = 'source-over';
-    });
-    return tex;
-  });
 }
 
 let _TM = null;
@@ -1136,6 +1071,51 @@ function inPadRect(x, z, extra = 0) {
   return false;
 }
 
+// Keep every leaf blob inside the 24 x 24 diorama footprint: canopies of trees
+// near the back/left edges get their outermost vertices gently pulled in to the
+// base boundary, so no foliage hangs beyond the cube.
+function clampCanopyToBase(treeGroup, limit = 11.9) {
+  treeGroup.updateWorldMatrix(true, true);
+  const W = new THREE.Matrix4();
+  const inv = new THREE.Matrix4();
+  const V = new THREE.Vector3();
+  treeGroup.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    let inCanopy = false;
+    for (let p = o; p && p !== treeGroup; p = p.parent) {
+      if (p.name === 'canopy' || p.name === 'pine-canopy') { inCanopy = true; break; }
+    }
+    if (!inCanopy) return;
+    W.copy(o.matrixWorld);
+    inv.copy(W).invert();
+    const pos = o.geometry.attributes.position;
+    const coords = new Float32Array(pos.count * 3);
+    let changed = false;
+    for (let i = 0; i < pos.count; i++) {
+      V.fromBufferAttribute(pos, i).applyMatrix4(W);
+      const nx = clamp(V.x, -limit, limit);
+      const nz = clamp(V.z, -limit, limit);
+      if (nx !== V.x || nz !== V.z) {
+        V.set(nx, V.y, nz).applyMatrix4(inv);
+        changed = true;
+      } else {
+        V.x = pos.getX(i); V.y = pos.getY(i); V.z = pos.getZ(i);
+      }
+      coords[i * 3] = V.x; coords[i * 3 + 1] = V.y; coords[i * 3 + 2] = V.z;
+    }
+    if (!changed) return;
+    // Blob geometries are shared from ICO1; clone before editing.
+    const geo = o.geometry.clone();
+    const attr = geo.attributes.position;
+    for (let i = 0; i < attr.count; i++) attr.setXYZ(i, coords[i * 3], coords[i * 3 + 1], coords[i * 3 + 2]);
+    attr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    o.geometry = geo;
+  });
+}
+
 function buildTrees(parent, swayList) {
   const TREES = [
     // back / upper silhouette
@@ -1166,11 +1146,13 @@ function buildTrees(parent, swayList) {
   ];
   const treePts = [];
   for (const [x, z, h, sp, seed] of TREES) {
-    addBroadleaf(parent, x, z, h, sp, seed * 97 + 3, swayList);
+    const tree = addBroadleaf(parent, x, z, h, sp, seed * 97 + 3, swayList);
+    clampCanopyToBase(tree);
     treePts.push([x, z, sp * 0.3]);
   }
   for (const [x, z, h, sp, seed] of PINES) {
-    addPine(parent, x, z, h, sp, seed * 89 + 5, swayList);
+    const tree = addPine(parent, x, z, h, sp, seed * 89 + 5, swayList);
+    clampCanopyToBase(tree);
     treePts.push([x, z, sp * 0.3]);
   }
   return treePts;
@@ -2062,85 +2044,6 @@ function buildLighthouse(parent) {
 }
 
 // ===========================================================================
-// 4. DISTANT HORIZON DRESSING (pale, low-contrast, beyond the base toward -Z)
-// ===========================================================================
-function buildDistant(parent) {
-  const g = group('distant-horizon', parent);
-  const yW = BASE.waterY; // -1.15
-
-  // --- soft translucent pale-aqua sea ribbon from the base's waterline out to the haze ---
-  const ribbonMat = new THREE.MeshBasicMaterial({ map: seaRibbonTexture(), transparent: true, opacity: 0.92, depthWrite: false, fog: true });
-  const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(18.4, 12.4), ribbonMat);
-  ribbon.rotation.x = -Math.PI / 2;
-  ribbon.position.set(9.35, yW - 0.035, -18.35); // z from -12.15 to -24.55 (canvas top = far)
-  ribbon.renderOrder = 1;
-  g.add(ribbon);
-
-  // hazy unlit materials (no ink edges, no shadows)
-  const hz = (hex, op) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, depthWrite: false, fog: true });
-  const mBody = hz(0xa6c6cb, 0.7);
-  const mDark = hz(0x8db2b9, 0.56);
-  const mTop = hz(0xd2e6e4, 0.78);
-  const dm = (geo, mat, x, y, z, ro) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.renderOrder = ro;
-    m.castShadow = false;
-    m.receiveShadow = false;
-    g.add(m);
-    return m;
-  };
-
-  // --- long, faint breakwater silhouette in the haze (z ~ -17.6, x 0.28 .. 12.1) ---
-  // Deliberately tower-free: the only lighthouse in the composition is the
-  // detailed red-and-white one on the main breakwater, so the far mole reads
-  // as pure distance rather than a second miniature model.
-  const z0 = -17.6, ro = 4;
-  dm(boxG(11.2, 0.78, 0.6), mBody, 6.2, -0.86, z0, ro);
-  dm(boxG(11.3, 0.1, 0.68), mDark, 6.2, -1.04, z0, ro);
-  dm(boxG(11.32, 0.07, 0.5), mTop, 6.2, -0.44, z0, ro + 1);
-  // soft rounded ends
-  for (const ex of [0.62, 11.78]) {
-    dm(cylG(0.34, 0.34, 0.76, 16), mBody, ex, -0.86, z0, ro);
-    dm(cylG(0.37, 0.37, 0.07, 16), mTop, ex, -0.44, z0, ro + 1);
-  }
-  // faint expansion joints / sluice marks on the face toward the viewer
-  for (const jx of [1.7, 3.1, 4.5, 5.9, 7.3, 8.7, 10.1, 11.1]) {
-    dm(boxG(0.11, 0.24, 0.02), mDark, jx, -0.82, z0 + 0.315, ro + 1);
-  }
-  // two low armor blocks half-sunk at the waterline
-  dm(boxG(0.7, 0.28, 0.75), mDark, 2.2, yW - 0.08, z0 + 0.38, ro + 2);
-  dm(boxG(0.55, 0.24, 0.7), mDark, 9.6, yW - 0.1, z0 + 0.36, ro + 2);
-
-  // --- slow low mist wisps drifting around the far breakwater ---
-  const wisps = [];
-  const wispDefs = [
-    [3.4, yW + 0.62, -16.9, 4.6, 1.05, 0.2, 0.085, 0.22],
-    [9.4, yW + 0.58, -19.3, 5.4, 1.2, 1.9, 0.07, 0.2],
-    [5.6, yW + 1.0, -21.3, 6.2, 1.25, 3.4, 0.055, 0.17],
-  ];
-  for (const [x, y, z, sx, sy, ph, sp, op] of wispDefs) {
-    const mat = new THREE.SpriteMaterial({ map: mistTexture(), color: 0xffffff, transparent: true, opacity: op, depthWrite: false, fog: true });
-    const s = new THREE.Sprite(mat);
-    s.position.set(x, y, z);
-    s.scale.set(sx, sy, 1);
-    s.renderOrder = 8;
-    g.add(s);
-    wisps.push({ s, x, y, ph, sp, op });
-  }
-
-  function update(t) {
-    for (const w of wisps) {
-      w.s.position.x = w.x + Math.sin(t * w.sp + w.ph) * 0.85;
-      w.s.position.y = w.y + Math.sin(t * w.sp * 1.7 + w.ph * 2.0) * 0.06;
-      w.s.material.opacity = w.op * (0.86 + 0.14 * Math.sin(t * 0.33 + w.ph));
-    }
-  }
-  update(0);
-  return { group: g, update };
-}
-
-// ===========================================================================
 // 5. PUBLIC FACTORY
 // ===========================================================================
 export function createScenery() {
@@ -2162,12 +2065,11 @@ export function createScenery() {
   avoid.push([-6.86, -7.78, 0.3], [-9.58, -8.28, 0.3], [-10.2, -11.64, 0.3], [-6.7, -7.14, 0.26], [SHRINE_PAD.x, SHRINE_PAD.z, 0.85]);
   buildScatter(hill, avoid.concat(treePts), rng);
 
-  // --- village, lighthouse, distant horizon ---
+  // --- village & lighthouse (all inside the base footprint) ---
   buildVillage(root, swayList);
   const lighthouse = buildLighthouse(root);
-  const distant = buildDistant(root);
 
-  // --- per-frame updates: gentle canopy sway, cloth & lighthouse & wisps ---
+  // --- per-frame updates: gentle canopy sway, cloth & lighthouse ---
   onUpdate((t) => {
     const wind = 0.72 + 0.28 * (ATMOS.wind ?? 1);
     for (let i = 0; i < swayList.length; i++) {
@@ -2180,7 +2082,6 @@ export function createScenery() {
       }
     }
     lighthouse.update(t);
-    distant.update(t);
   });
 
   return root;

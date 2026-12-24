@@ -136,7 +136,7 @@ const optStats = {};
 const OPT_CONFIG = {
   foundation: { isDynamic: namedDynamic('seaweed') },
   scenery: {
-    isDynamic: namedDynamic('canopy', 'pine-canopy', 'cloth', 'lighthouse-beam', 'lighthouse-halo', 'lighthouse-lens', 'lighthouse-core', 'distant-horizon'),
+    isDynamic: namedDynamic('canopy', 'pine-canopy', 'cloth', 'lighthouse-beam', 'lighthouse-halo', 'lighthouse-lens', 'lighthouse-core'),
   },
   buildings: { isDynamic: namedDynamic('wall-fan') },
   props: {
